@@ -83,6 +83,7 @@ function setup_database() {
 
 function download_akaunting() {
   APP_DIR="/var/www/akaunting"
+  TMP_ZIP="/tmp/akaunting.zip"
 
   # Backup old installation if exists
   if [[ -d "$APP_DIR" ]]; then
@@ -91,25 +92,43 @@ function download_akaunting() {
     msg_ok "Backup completed"
   fi
 
-  msg_info "Fetching latest release version..."
-  VERSION=$(curl -fsSL https://api.github.com/repos/akaunting/akaunting/releases/latest | grep -Po '"tag_name": "\K.*?(?=")')
+  # Fetch latest release tag
+  msg_info "Fetching latest Akaunting release version..."
+  VERSION=$(curl -fsSL https://api.github.com/repos/akaunting/akaunting/releases/latest \
+            | grep -Po '"tag_name": "\K.*?(?=")')
+
   if [[ -z "$VERSION" ]]; then
     msg_error "Failed to fetch latest release version from GitHub API"
     exit 1
   fi
+  msg_ok "Latest release: $VERSION"
 
-  msg_info "Downloading Akaunting version $VERSION..."
-  curl -fsSL -L "https://github.com/akaunting/akaunting/releases/download/$VERSION/Akaunting.zip" -o /tmp/akaunting.zip || {
-    msg_error "Failed to download Akaunting.zip"
+  # Construct asset name dynamically
+  ASSET="Akaunting_${VERSION}-Stable.zip"
+  DOWNLOAD_URL="https://github.com/akaunting/akaunting/releases/download/${VERSION}/${ASSET}"
+
+  # Download the release ZIP
+  msg_info "Downloading $ASSET..."
+  curl -fsSL -L "$DOWNLOAD_URL" -o "$TMP_ZIP" || {
+    msg_error "Failed to download $ASSET from GitHub"
     exit 1
   }
+  msg_ok "$ASSET downloaded successfully"
 
+  # Extract ZIP
   mkdir -p "$APP_DIR"
-  unzip -q /tmp/akaunting.zip -d "$APP_DIR"
+  unzip -q "$TMP_ZIP" -d "$APP_DIR"
+  
+  # Cleanup temp ZIP
+  rm -f "$TMP_ZIP"
+
+  # Set permissions
   chown -R www-data:www-data "$APP_DIR"
   chmod -R 755 "$APP_DIR"
-  msg_ok "Akaunting $VERSION downloaded and installed successfully"
+
+  msg_ok "Akaunting $VERSION installed successfully at $APP_DIR"
 }
+
 
 
 function configure_nginx() {
