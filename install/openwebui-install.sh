@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-# Copyright (c) 2021-2025 tteck
+# Copyright (c) 2021-2026 tteck
 # Author: tteck | Co-Author: havardthom | Co-Author: Slaviša Arežina (tremor021)
 # License: MIT | https://github.com/community-scripts/ProxmoxVE/raw/main/LICENSE
 # Source: https://openwebui.com/
@@ -50,7 +50,18 @@ EOF
   msg_ok "Set up Intel® Repositories"
 
   msg_info "Installing Intel® Level Zero"
-  $STD apt -y install intel-level-zero-gpu level-zero level-zero-dev 2>/dev/null || true
+  # Debian 13+ has newer Level Zero packages in system repos that conflict with Intel repo packages
+  if is_debian && [[ "$(get_os_version_major)" -ge 13 ]]; then
+    # Use system packages on Debian 13+ (avoid conflicts with libze1)
+    $STD apt -y install libze1 libze-dev intel-level-zero-gpu 2>/dev/null || {
+      msg_warn "Failed to install some Level Zero packages, continuing anyway"
+    }
+  else
+    # Use Intel repository packages for older systems
+    $STD apt -y install intel-level-zero-gpu level-zero level-zero-dev 2>/dev/null || {
+      msg_warn "Failed to install Intel Level Zero packages, continuing anyway"
+    }
+  fi
   msg_ok "Installed Intel® Level Zero"
 
   msg_info "Installing Intel® oneAPI Base Toolkit (Patience)"
