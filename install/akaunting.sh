@@ -31,8 +31,8 @@ function update_script() {
   exit
 }
 
-function install_akaunting() {
-  msg_info "Installing dependencies"
+function install_dependencies() {
+  msg_info "Installing dependencies..."
   apt update
   apt install -y \
     nginx \
@@ -49,40 +49,62 @@ function install_akaunting() {
     php-xml \
     php-bcmath \
     php-intl \
-    php-zip
-
+    php-zip \
+    ca-certificates
   systemctl enable mariadb --now
+  msg_ok "Dependencies installed"
+}
 
+function setup_database() {
   DB_NAME="akaunting"
   DB_USER="akaunting"
-  DB_PASS="$(openssl rand -base64 16)"
+  DB_PASS_FILE="/root/akaunting_db_password"
 
-  msg_info "Configuring database"
-
-  # Check if database exists
+  # Check if DB exists
   DB_EXISTS=$(mysql -e "SHOW DATABASES LIKE '${DB_NAME}';" | grep "${DB_NAME}" || true)
-  
+
   if [[ -z "$DB_EXISTS" ]]; then
-      mysql -e "CREATE DATABASE ${DB_NAME} CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
-      mysql -e "CREATE USER '${DB_USER}'@'localhost' IDENTIFIED BY '${DB_PASS}';"
-      mysql -e "GRANT ALL PRIVILEGES ON ${DB_NAME}.* TO '${DB_USER}'@'localhost';"
-      mysql -e "FLUSH PRIVILEGES;"
-      echo "${DB_PASS}" >/root/akaunting_db_password
-      chmod 600 /root/akaunting_db_password
-      msg_ok "Database ${DB_NAME} created successfully"
+    DB_PASS="$(openssl rand -base64 16)"
+    msg_info "Creating database and user..."
+    mysql -e "CREATE DATABASE ${DB_NAME} CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+    mysql -e "CREATE USER '${DB_USER}'@'localhost' IDENTIFIED BY '${DB_PASS}';"
+    mysql -e "GRANT ALL PRIVILEGES ON ${DB_NAME}.* TO '${DB_USER}'@'localhost';"
+    mysql -e "FLUSH PRIVILEGES;"
+    echo "${DB_PASS}" > "$DB_PASS_FILE"
+    chmod 600 "$DB_PASS_FILE"
+    msg_ok "Database and user created successfully"
   else
-      msg_warn "Database ${DB_NAME} already exists — skipping creation"
+    msg_warn "Database ${DB_NAME} already exists — skipping creation"
+    if [[ ! -f "$DB_PASS_FILE" ]]; then
+      msg_warn "Database password file not found, please manually confirm credentials"
+    fi
   fi
-  
-  msg_info "Downloading Akaunting"
-  mkdir -p /var/www/akaunting
-  curl -fsSL https://github.com/akaunting/akaunting/releases/latest/download/Akaunting.zip -o /tmp/akaunting.zip
-  unzip /tmp/akaunting.zip -d /var/www/akaunting
+}
 
-  chown -R www-data:www-data /var/www/akaunting
-  chmod -R 755 /var/www/akaunting
+function download_akaunting() {
+  APP_DIR="/var/www/akaunting"
 
-  msg_info "Configuring Nginx"
+  # Backup old installation if exists
+  if [[ -d "$APP_DIR" ]]; then
+    msg_warn "Existing Akaunting installation found, backing up..."
+    mv "$APP_DIR" "${APP_DIR}_backup_$(date +%F_%T)"
+    msg_ok "Backup completed"
+  fi
+
+  msg_info "Downloading latest Akaunting release..."
+  VERSION=$(curl -s https://api.github.com/repos/akaunting/akaunting/releases/latest | grep -Po '"tag_name": "\K.*?(?=")')
+  curl -fsSL -L "https://github.com/akaunting/akaunting/releases/download/$VERSION/Akaunting.zip" -o /tmp/akaunting.zip || \
+    { msg_error "Failed to download Akaunting.zip"; exit 1; }
+
+  mkdir -p "$APP_DIR"
+  unzip -q /tmp/akaunting.zip -d "$APP_DIR"
+  chown -R www-data:www-data "$APP_DIR"
+  chmod -R 755 "$APP_DIR"
+  msg_ok "Akaunting $VERSION downloaded and installed successfully"
+}
+
+function configure_nginx() {
+  msg_info "Configuring Nginx..."
   cat <<EOF >/etc/nginx/sites-available/akaunting
 server {
     listen 80;
@@ -108,21 +130,22 @@ EOF
 
   ln -sf /etc/nginx/sites-available/akaunting /etc/nginx/sites-enabled/akaunting
   rm -f /etc/nginx/sites-enabled/default
-
   systemctl restart nginx php-fpm
-
-  echo "${DB_PASS}" >/root/akaunting_db_password
-  chmod 600 /root/akaunting_db_password
-
-  msg_ok "Akaunting installed successfully"
+  msg_ok "Nginx configured"
 }
 
+# -------------------------------
+# Start Installer
+# -------------------------------
 start
 build_container
 description
 
 msg_info "Setting up ${APP}"
-install_akaunting
+install_dependencies
+setup_database
+download_akaunting
+configure_nginx
 
 msg_ok "Completed successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
