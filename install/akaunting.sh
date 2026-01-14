@@ -53,14 +53,27 @@ function install_akaunting() {
 
   systemctl enable mariadb --now
 
+  DB_NAME="akaunting"
+  DB_USER="akaunting"
   DB_PASS="$(openssl rand -base64 16)"
 
   msg_info "Configuring database"
-  mysql -e "CREATE DATABASE akaunting CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
-  mysql -e "CREATE USER 'akaunting'@'localhost' IDENTIFIED BY '${DB_PASS}';"
-  mysql -e "GRANT ALL PRIVILEGES ON akaunting.* TO 'akaunting'@'localhost';"
-  mysql -e "FLUSH PRIVILEGES;"
 
+  # Check if database exists
+  DB_EXISTS=$(mysql -e "SHOW DATABASES LIKE '${DB_NAME}';" | grep "${DB_NAME}" || true)
+  
+  if [[ -z "$DB_EXISTS" ]]; then
+      mysql -e "CREATE DATABASE ${DB_NAME} CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+      mysql -e "CREATE USER '${DB_USER}'@'localhost' IDENTIFIED BY '${DB_PASS}';"
+      mysql -e "GRANT ALL PRIVILEGES ON ${DB_NAME}.* TO '${DB_USER}'@'localhost';"
+      mysql -e "FLUSH PRIVILEGES;"
+      echo "${DB_PASS}" >/root/akaunting_db_password
+      chmod 600 /root/akaunting_db_password
+      msg_ok "Database ${DB_NAME} created successfully"
+  else
+      msg_warn "Database ${DB_NAME} already exists — skipping creation"
+  fi
+  
   msg_info "Downloading Akaunting"
   mkdir -p /var/www/akaunting
   curl -fsSL https://github.com/akaunting/akaunting/releases/latest/download/Akaunting.zip -o /tmp/akaunting.zip
