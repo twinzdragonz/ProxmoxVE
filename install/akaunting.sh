@@ -91,10 +91,18 @@ function download_akaunting() {
     msg_ok "Backup completed"
   fi
 
-  msg_info "Downloading latest Akaunting release..."
-  VERSION=$(curl -s https://api.github.com/repos/akaunting/akaunting/releases/latest | grep -Po '"tag_name": "\K.*?(?=")')
-  curl -fsSL -L "https://github.com/akaunting/akaunting/releases/download/$VERSION/Akaunting.zip" -o /tmp/akaunting.zip || \
-    { msg_error "Failed to download Akaunting.zip"; exit 1; }
+  msg_info "Fetching latest release version..."
+  VERSION=$(curl -fsSL https://api.github.com/repos/akaunting/akaunting/releases/latest | grep -Po '"tag_name": "\K.*?(?=")')
+  if [[ -z "$VERSION" ]]; then
+    msg_error "Failed to fetch latest release version from GitHub API"
+    exit 1
+  fi
+
+  msg_info "Downloading Akaunting version $VERSION..."
+  curl -fsSL -L "https://github.com/akaunting/akaunting/releases/download/$VERSION/Akaunting.zip" -o /tmp/akaunting.zip || {
+    msg_error "Failed to download Akaunting.zip"
+    exit 1
+  }
 
   mkdir -p "$APP_DIR"
   unzip -q /tmp/akaunting.zip -d "$APP_DIR"
@@ -102,6 +110,7 @@ function download_akaunting() {
   chmod -R 755 "$APP_DIR"
   msg_ok "Akaunting $VERSION downloaded and installed successfully"
 }
+
 
 function configure_nginx() {
   msg_info "Configuring Nginx..."
